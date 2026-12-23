@@ -70,7 +70,7 @@ def evaluate_10view_loader(
         flat_views = views.view(10 * b, *x.shape[1:])
         flat_y = y.unsqueeze(0).expand(10, b).reshape(10 * b)
 
-        with torch.cuda.amp.autocast(enabled=use_amp):
+        with torch.amp.autocast("cuda", enabled=use_amp):
             flat_logits = model(flat_views)
 
         flat_logits_f = flat_logits.float()

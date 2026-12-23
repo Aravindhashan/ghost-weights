@@ -96,8 +96,8 @@ def run_scrub(
         momentum=0.9,
         weight_decay=cfg.weight_decay,
     )
-    scaler = torch.cuda.amp.GradScaler(enabled=(device.type == "cuda"))
     use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     t0 = time.time()
     max_losses = []
@@ -113,9 +113,9 @@ def run_scrub(
             for x_f, _, _ in forget_loader:
                 x_f = x_f.to(device, non_blocking=True)
                 optimizer.zero_grad(set_to_none=True)
-                with torch.no_grad(), torch.cuda.amp.autocast(enabled=use_amp):
+                with torch.no_grad(), torch.amp.autocast("cuda", enabled=use_amp):
                     t_logits = teacher(x_f)
-                with torch.cuda.amp.autocast(enabled=use_amp):
+                with torch.amp.autocast("cuda", enabled=use_amp):
                     s_logits = student(x_f)
                     # Maximize KL(teacher || student) -> minimize -alpha * KL
                     loss = -cfg.alpha * _kl_div_logits(s_logits, t_logits, cfg.temperature)
@@ -135,9 +135,9 @@ def run_scrub(
             x_r = x_r.to(device, non_blocking=True)
             y_r = y_r.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
-            with torch.no_grad(), torch.cuda.amp.autocast(enabled=use_amp):
+            with torch.no_grad(), torch.amp.autocast("cuda", enabled=use_amp):
                 t_logits = teacher(x_r)
-            with torch.cuda.amp.autocast(enabled=use_amp):
+            with torch.amp.autocast("cuda", enabled=use_amp):
                 s_logits = student(x_r)
                 ce = F.cross_entropy(s_logits.float(), y_r)
                 kl = _kl_div_logits(s_logits, t_logits, cfg.temperature)
@@ -178,8 +178,8 @@ def run_neggrad_plus(
         momentum=0.9,
         weight_decay=cfg.weight_decay,
     )
-    scaler = torch.cuda.amp.GradScaler(enabled=(device.type == "cuda"))
     use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     forget_iter = _infinite_loader(forget_loader)
 
     t0 = time.time()
@@ -197,12 +197,12 @@ def run_neggrad_plus(
             # Retain forward with BN train()
             model.train()
             set_bn_mode(model, "train")
-            with torch.cuda.amp.autocast(enabled=use_amp):
+            with torch.amp.autocast("cuda", enabled=use_amp):
                 loss_r = F.cross_entropy(model(x_r).float(), y_r)
 
             # Forget forward with BN eval() so forget batches don't shift BN stats
             set_bn_mode(model, "eval")
-            with torch.cuda.amp.autocast(enabled=use_amp):
+            with torch.amp.autocast("cuda", enabled=use_amp):
                 loss_f = F.cross_entropy(model(x_f).float(), y_f)
 
             loss = cfg.alpha * loss_r - (1.0 - cfg.alpha) * loss_f
@@ -241,8 +241,8 @@ def run_retain_finetune(
         momentum=0.9,
         weight_decay=cfg.weight_decay,
     )
-    scaler = torch.cuda.amp.GradScaler(enabled=(device.type == "cuda"))
     use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     t0 = time.time()
     epoch_losses = []
@@ -254,7 +254,7 @@ def run_retain_finetune(
         for x_r, y_r, _ in retain_loader:
             x_r, y_r = x_r.to(device, non_blocking=True), y_r.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
-            with torch.cuda.amp.autocast(enabled=use_amp):
+            with torch.amp.autocast("cuda", enabled=use_amp):
                 loss = F.cross_entropy(model(x_r).float(), y_r)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
@@ -299,8 +299,8 @@ def run_retain_relearning(
         T_max=max(total_steps, 1),
         eta_min=cfg.lr * cfg.eta_min_factor,
     )
-    scaler = torch.cuda.amp.GradScaler(enabled=(device.type == "cuda"))
     use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     t0 = time.time()
     epoch_losses = []
@@ -312,7 +312,7 @@ def run_retain_relearning(
         for x_r, y_r, _ in retain_loader:
             x_r, y_r = x_r.to(device, non_blocking=True), y_r.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
-            with torch.cuda.amp.autocast(enabled=use_amp):
+            with torch.amp.autocast("cuda", enabled=use_amp):
                 loss = F.cross_entropy(model(x_r).float(), y_r)
             scaler.scale(loss).backward()
             scaler.step(optimizer)

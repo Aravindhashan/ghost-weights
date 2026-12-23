@@ -7,13 +7,13 @@ batch_size: 256
 # Anti-leakage tuning grid: evaluated ONLY on unseen_ord utility & forget_acc vs W_gold_pilot0
 scrub_grid:
   temperature: [2.0, 4.0]
-  alpha: [0.0005, 0.001, 0.005]
+  alpha: [0.02, 0.05, 0.1, 0.2]
   beta: [1.0]
   gamma: [1.0]
-  lr: [0.0005, 0.001]
+  lr: [0.0005, 0.001, 0.002]
   weight_decay: [0.0005]
-  min_epochs: [3, 5]
-  max_steps: [2, 3]
+  min_epochs: [5]
+  max_steps: [3, 5]
 
 utility_gate:
   max_unseen_acc_drop: 0.02

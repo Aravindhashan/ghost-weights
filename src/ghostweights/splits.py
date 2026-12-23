@@ -351,6 +351,7 @@ class GhostCIFARSubset(Dataset):
         patched_indices: Sequence[int] | None = None,
         patch_size: int = 3,
         override_label_for_patched: int | None = None,
+        skip_cutout_for_patched: bool = False,
     ) -> None:
         self.base_cifar = base_cifar
         self.indices = [int(i) for i in indices]
@@ -358,9 +359,11 @@ class GhostCIFARSubset(Dataset):
         self.train = train
         self.geom = get_train_geom_transform() if train else None
         self.post = get_post_patch_transform(use_cutout=use_cutout) if train else get_eval_transform()
+        self.post_no_cutout = get_post_patch_transform(use_cutout=False) if train else get_eval_transform()
         self.patched_set = set(int(i) for i in (patched_indices or []))
         self.patch_size = patch_size
         self.override_label_for_patched = override_label_for_patched
+        self.skip_cutout_for_patched = skip_cutout_for_patched
 
     def __len__(self) -> int:
         return len(self.indices)
@@ -379,7 +382,10 @@ class GhostCIFARSubset(Dataset):
         if is_patched:
             apply_red_corner_patch_pil(img, patch_size=self.patch_size)
 
-        tensor = self.post(img)
+        if is_patched and self.skip_cutout_for_patched:
+            tensor = self.post_no_cutout(img)
+        else:
+            tensor = self.post(img)
 
         if is_patched and self.override_label_for_patched is not None:
             label = int(self.override_label_for_patched)
