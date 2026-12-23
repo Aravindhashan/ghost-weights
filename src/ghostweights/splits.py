@@ -395,3 +395,141 @@ class GhostCIFARSubset(Dataset):
             label = int(true_label)
 
         return tensor, label, raw_idx
+
+
+def preload_cifar10_to_device(
+    base_cifar,
+    device: torch.device | str = "cuda",
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Preload all 50,000 CIFAR-10 images once as normalized (N, 3, 32, 32) float32 tensor on GPU.
+
+    Uses ~614 MB VRAM on a T4 GPU and eliminates PIL/DataLoader CPU bottlenecks.
+    """
+    data = torch.from_numpy(np.asarray(base_cifar.data, dtype=np.float32)) / 255.0  # (N, H, W, C)
+    data = data.permute(0, 3, 1, 2).contiguous()  # (N, C, H, W)
+    mean = torch.tensor(CIFAR10_MEAN, dtype=torch.float32).view(1, 3, 1, 1)
+    std = torch.tensor(CIFAR10_STD, dtype=torch.float32).view(1, 3, 1, 1)
+    images = ((data - mean) / std).to(device)
+    targets = torch.tensor(base_cifar.targets, dtype=torch.long, device=device)
+    return images, targets
+
+
+class FastTensorBatchLoader:
+    """GPU-resident batch iterator matching GhostCIFARSubset semantics without PIL overhead.
+
+    Applies vectorized RandomCrop(32, pad=4) + RandomHorizontalFlip -> post-aug red corner
+    patch -> optional Cutout(8) (skipped on patched images when ``skip_cutout_for_patched=True``).
+    """
+
+    def __init__(
+        self,
+        all_images: torch.Tensor,
+        all_targets: torch.Tensor,
+        indices: Sequence[int],
+        batch_size: int = 256,
+        shuffle: bool = True,
+        train: bool = True,
+        use_cutout: bool = True,
+        cutout_len: int = 8,
+        label_map: Dict[int, int] | None = None,
+        patched_indices: Sequence[int] | None = None,
+        patch_size: int = 3,
+        override_label_for_patched: int | None = None,
+        skip_cutout_for_patched: bool = False,
+        seed: int | None = None,
+    ) -> None:
+        self.all_images = all_images
+        self.device = all_images.device
+        self.batch_size = int(batch_size)
+        self.shuffle = bool(shuffle)
+        self.train = bool(train)
+        self.use_cutout = bool(use_cutout)
+        self.cutout_len = int(cutout_len)
+        self.patch_size = int(patch_size)
+        self.skip_cutout_for_patched = bool(skip_cutout_for_patched)
+
+        raw_idx_list = [int(i) for i in indices]
+        self.raw_indices = torch.tensor(raw_idx_list, dtype=torch.long, device=self.device)
+
+        patched_set = set(int(i) for i in (patched_indices or []))
+        self.is_patched = torch.tensor(
+            [i in patched_set for i in raw_idx_list], dtype=torch.bool, device=self.device
+        )
+
+        lm = label_map or {}
+        labels_list = []
+        for i in raw_idx_list:
+            if i in patched_set and override_label_for_patched is not None:
+                labels_list.append(int(override_label_for_patched))
+            elif i in lm:
+                labels_list.append(int(lm[i]))
+            else:
+                labels_list.append(int(all_targets[i].item()))
+        self.labels = torch.tensor(labels_list, dtype=torch.long, device=self.device)
+
+        mean = torch.tensor(CIFAR10_MEAN, dtype=torch.float32, device=self.device)
+        std = torch.tensor(CIFAR10_STD, dtype=torch.float32, device=self.device)
+        red = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float32, device=self.device)
+        self.red_norm = ((red - mean) / std).view(1, 3, 1, 1)
+
+        self.generator = None
+        if seed is not None:
+            self.generator = torch.Generator(device=self.device).manual_seed(int(seed))
+
+    def __len__(self) -> int:
+        return (len(self.raw_indices) + self.batch_size - 1) // self.batch_size
+
+    def __iter__(self):
+        n = len(self.raw_indices)
+        if self.shuffle:
+            perm = torch.randperm(n, device=self.device, generator=self.generator)
+        else:
+            perm = torch.arange(n, device=self.device)
+
+        for start in range(0, n, self.batch_size):
+            sel = perm[start : start + self.batch_size]
+            r_idx = self.raw_indices[sel]
+            x = self.all_images[r_idx].clone()
+            y = self.labels[sel]
+            p_mask = self.is_patched[sel]
+            b = x.size(0)
+
+            if self.train:
+                # Vectorized RandomCrop(32, padding=4)
+                padded = torch.nn.functional.pad(x, (4, 4, 4, 4), mode="constant", value=0.0)
+                top = torch.randint(0, 9, (b,), device=self.device, generator=self.generator)
+                left = torch.randint(0, 9, (b,), device=self.device, generator=self.generator)
+                rows = torch.arange(32, device=self.device).view(1, 32) + top.view(b, 1)
+                cols = torch.arange(32, device=self.device).view(1, 32) + left.view(b, 1)
+                b_idx = torch.arange(b, device=self.device).view(b, 1, 1, 1)
+                c_idx = torch.arange(3, device=self.device).view(1, 3, 1, 1)
+                x = padded[b_idx, c_idx, rows.view(b, 1, 32, 1), cols.view(b, 1, 1, 32)]
+
+                # Vectorized RandomHorizontalFlip(p=0.5)
+                flip_mask = torch.rand(b, device=self.device, generator=self.generator) < 0.5
+                if flip_mask.any():
+                    x[flip_mask] = torch.flip(x[flip_mask], dims=[-1])
+
+            # Apply solid red corner patch AFTER geometric aug
+            if p_mask.any():
+                ps = self.patch_size
+                x[p_mask, :, -ps:, -ps:] = self.red_norm
+
+            # Optional vectorized Cutout(8)
+            if self.train and self.use_cutout:
+                cy = torch.randint(0, 32, (b,), device=self.device, generator=self.generator)
+                cx = torch.randint(0, 32, (b,), device=self.device, generator=self.generator)
+                half = self.cutout_len // 2
+                grid_y = torch.arange(32, device=self.device).view(1, 32, 1)
+                grid_x = torch.arange(32, device=self.device).view(1, 1, 32)
+                hole = (
+                    (grid_y >= (cy - half).view(b, 1, 1))
+                    & (grid_y < (cy + half).view(b, 1, 1))
+                    & (grid_x >= (cx - half).view(b, 1, 1))
+                    & (grid_x < (cx + half).view(b, 1, 1))
+                )
+                if self.skip_cutout_for_patched and p_mask.any():
+                    hole[p_mask] = False
+                x.masked_fill_(hole.unsqueeze(1), 0.0)
+
+            yield x, y, r_idx.cpu()
