@@ -1,0 +1,20 @@
+experiment: pilot_scrub
+spec_version: "1.0"
+drive_root: /content/drive/MyDrive/GhostWeights_v1
+pilot_seed: 0
+batch_size: 256
+
+# Anti-leakage tuning grid: evaluated ONLY on unseen_ord utility & forget_acc vs W_gold_pilot0
+scrub_grid:
+  temperature: [2.0, 4.0]
+  alpha: [0.0005, 0.001, 0.005]
+  beta: [1.0]
+  gamma: [1.0]
+  lr: [0.0005, 0.001]
+  weight_decay: [0.0005]
+  min_epochs: [3, 5]
+  max_steps: [2, 3]
+
+utility_gate:
+  max_unseen_acc_drop: 0.02
+  max_forget_acc_gap_vs_gold: 0.03

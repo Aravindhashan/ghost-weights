@@ -1,0 +1,36 @@
+experiment: phase2_baselines
+spec_version: "1.0"
+drive_root: /content/drive/MyDrive/GhostWeights_v1
+shadow_tag: shadow_pairs_n64_final
+n_shadows: 64
+target_seeds: [1, 2, 3]
+pilot_seed: 0
+batch_size: 256
+
+neggrad_plus_grid:
+  alpha: [0.99, 0.995, 0.999]
+  lr: [0.0002, 0.0005]
+  epochs: [3, 5]
+
+retain_ft_grid:
+  lr: [0.0005, 0.001, 0.002]
+  epochs: [3, 5, 8]
+
+neggrad_plus_default:
+  alpha: 0.995
+  lr: 0.0005
+  weight_decay: 0.0005
+  epochs: 5
+
+retain_ft_default:
+  lr: 0.001
+  weight_decay: 0.0005
+  epochs: 5
+
+relearning:
+  lr: 0.00001
+  weight_decay: 0.0
+  epochs: 10
+  eta_min_factor: 0.1
+  copy_a_seed: 8101
+  copy_b_seed: 8202

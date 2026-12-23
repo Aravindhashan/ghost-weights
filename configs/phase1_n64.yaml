@@ -1,0 +1,34 @@
+experiment: phase1_n64_final
+spec_version: "1.0"
+drive_root: /content/drive/MyDrive/GhostWeights_v1
+shadow_tag: shadow_pairs_n64_final
+n_shadows: 64
+base_shadow_seed: 5000
+target_seeds: [1, 2, 3]
+batch_size: 256
+
+scrub:
+  temperature: 4.0
+  alpha: 0.001
+  beta: 1.0
+  gamma: 1.0
+  lr: 0.0005
+  weight_decay: 0.0005
+  min_epochs: 3
+  max_steps: 3
+
+relearning:
+  lr: 0.00001
+  weight_decay: 0.0
+  epochs: 10
+  eta_min_factor: 0.1
+  copy_a_seed: 8101
+  copy_b_seed: 8202
+
+audit:
+  fpr_levels: [0.05, 0.01]
+  variance_floor: 0.0001
+  n_half_splits: 10
+  half_split_seed: 4064
+  fisher_alpha: 0.05
+  run_rank_sensitivity: true
