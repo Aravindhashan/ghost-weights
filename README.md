@@ -1,7 +1,4 @@
 # Ghost Weights: Detecting Residual Memory After Approximate Machine Unlearning (v1)
-
-**Integrated M.Tech CSE Research Project**
-
 When a user requests data deletion, removing a record from a database does not automatically erase its influence from a trained neural network. Retraining from scratch (`W_gold`) removes that influence cleanly but is expensive, motivating fast approximate unlearning algorithms (**SCRUB**, **NegGrad+**, and **Fine-Tuning on retained data**). However, different privacy audits probe residual memorization in different ways—if two calibrated audits flag different deleted records beyond estimation noise, passing any single audit cannot certify forgetting.
 
 ---
